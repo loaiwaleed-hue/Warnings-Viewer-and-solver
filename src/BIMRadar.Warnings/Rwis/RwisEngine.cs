@@ -1008,7 +1008,7 @@ if (!skipReport) {
         new string[] { "Criticality_Score", "Severity_Score (TBL_Severity) x frequency modifier (how often this warning type occurs in the model)." },
         new string[] { "Status", "OPEN = still in the model.  SOLVED - BIMRadar = fixed by this tool.  SOLVED - outside BIMRadar = disappeared without BIMRadar (manual fix or other change).  RE-OPENED = was solved, came back." },
         new string[] { "Can_BIMRadar_Fix", "Yes = the tool can fix it automatically. No = manual fix needed (reason shown, e.g. pinned element)." },
-        new string[] { "Solved_By / Solved_On", "Who solved it and when. Solved_By = BIMRadar - <Revit user name>, or Outside BIMRadar for warnings that disappeared without the tool. Reports written by AICon are migrated on load (Solved_By "AICon" becomes "BIMRadar")." },
+        new string[] { "Solved_By / Solved_On", "Who solved it and when. Solved_By = BIMRadar - <Revit user name>, or Outside BIMRadar for warnings that disappeared without the tool. Reports written by AICon are migrated on load (Solved_By \"AICon\" becomes \"BIMRadar\")." },
         new string[] { "What_BIMRadar_Changed", "The exact model change BIMRadar made (element IDs, angle, deleted/kept element, renumbered value...)." },
         new string[] { "BIMRadar_Proposed_Fix", "What BIMRadar will do if you run a Solve action (or the manual fix if it cannot)." },
         new string[] { "RWIS_Recommended_Fix / Alternative_Fix", "From TBL_Fix_Guide." },
