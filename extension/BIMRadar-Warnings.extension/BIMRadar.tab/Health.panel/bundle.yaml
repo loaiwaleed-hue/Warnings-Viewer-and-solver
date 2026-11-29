@@ -1,2 +1,3 @@
 layout:
-  - Review and Solve Warnings
+  - Review Warnings
+  - Fix Warnings in Current View

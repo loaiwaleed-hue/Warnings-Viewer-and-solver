@@ -13,4 +13,14 @@ namespace BIMRadar.Warnings.Standalone
             return Result.Succeeded;
         }
     }
+
+    [Transaction(TransactionMode.Manual)]
+    public class SolveViewCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+        {
+            Launcher.SolveView(commandData.Application);
+            return Result.Succeeded;
+        }
+    }
 }

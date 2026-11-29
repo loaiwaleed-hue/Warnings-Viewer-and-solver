@@ -5,7 +5,7 @@ Standing rules for every ticket. Read before implementing anything.
 ## Product
 - Port of the owner's AICon routine **isolate-warnings-rwis-v7** ("RWIS Warning Manager v7", `reference-source/Routine.cs` + `routine.json`) to a Revit add-in.
 - Ribbon: tab **BIMRadar** › panel **Health** (red). The tab is shared with the other BIMRadar tools (Clash Viewer: Review panel; QA/QC: Check / Fix panels). Never set a tab title other than `BIMRadar`.
-- Health panel: **one button only** (owner decision 2026-11-29, "too many buttons"): **Review and Solve Warnings** (plain warnings icon) opens the Warnings window (below). Everything else (3D views, solving, reports) is a button inside the window. "Solve Warnings in This View" is gone; same in the pyRevit extension and the standalone add-in.
+- Health panel buttons (owner decision 2026-11-29, T10): **Review Warnings** (opens the Warnings window) and **Fix Warnings in Current View** (v7 action 2 on the active WRN 3D view; uses the window's Unpin to fix / Don't ask options of this session). The window has no Solve buttons.
 - Warnings window (modeless, ExternalEvent like Clash Viewer):
   - warning types grouped by severity with count, RWIS class and planned fix; the list allows multi-select;
   - selecting a row shows the type's WRN view only if it already exists (status "No view yet - click Create 3D view" otherwise); it never creates a view; meaning / causes / fix from TBL_Fix_Guide;

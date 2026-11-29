@@ -108,14 +108,18 @@ namespace BIMRadar.Warnings.Manager
             chkUnpin.AutoSize = true;
             chkUnpin.Margin = new WF.Padding(0, 4, 14, 0);
             filters.Controls.Add(chkUnpin);
-            tip.SetToolTip(chkUnpin, "Pinned elements are unpinned, fixed and pinned again. Without it pinned elements are left for a manual fix.");
+            tip.SetToolTip(chkUnpin, "Used by the ribbon button Fix Warnings in Current View: pinned elements are unpinned, fixed and pinned again. Without it pinned elements are left for a manual fix (Planned fix says MANUAL ... pinned).");
+            chkUnpin.Checked = Launcher.UnpinToFix;
+            chkUnpin.CheckedChanged += delegate { Launcher.UnpinToFix = chkUnpin.Checked; };
 
             chkNoAsk = new WF.CheckBox();
             chkNoAsk.Text = "Don't ask before fixing";
             chkNoAsk.AutoSize = true;
             chkNoAsk.Margin = new WF.Padding(0, 4, 14, 0);
             filters.Controls.Add(chkNoAsk);
-            tip.SetToolTip(chkNoAsk, "No confirmation dialogs: 3D elements that a fix deletes are deleted without asking. One Ctrl+Z still undoes the run.");
+            tip.SetToolTip(chkNoAsk, "Used by the ribbon button Fix Warnings in Current View: no confirmation dialogs, 3D elements that a fix deletes are deleted without asking. One Ctrl+Z still undoes the run.");
+            chkNoAsk.Checked = Launcher.SkipConfirmation;
+            chkNoAsk.CheckedChanged += delegate { Launcher.SkipConfirmation = chkNoAsk.Checked; };
 
             btnRefresh = MakeButton("Refresh");
             btnRefresh.Margin = new WF.Padding(0, 0, 0, 0);
@@ -190,8 +194,10 @@ namespace BIMRadar.Warnings.Manager
             rowViews.Controls.Add(btnCreate);
             rowViews.Controls.Add(btnCreateAll);
             rowViews.Controls.Add(btnNext);
-            rowViews.Controls.Add(btnSolve);
-            rowViews.Controls.Add(btnSolveAll);
+            // T10: fixing is the ribbon button 'Fix Warnings in Current View' (owner 2026-11-29); not shown here
+            // rowViews.Controls.Add(btnSolve);
+            // T10: fixing is the ribbon button 'Fix Warnings in Current View' (owner 2026-11-29); not shown here
+            // rowViews.Controls.Add(btnSolveAll);
             rowReports.Controls.Add(btnExcel);
             rowReports.Controls.Add(btnHtml);
             rowReports.Controls.Add(btnReport);
