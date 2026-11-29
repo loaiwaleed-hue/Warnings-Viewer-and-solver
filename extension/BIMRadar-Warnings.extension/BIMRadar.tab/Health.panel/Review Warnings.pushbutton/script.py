@@ -3,6 +3,6 @@ from pyrevit import forms
 
 try:
     from bimradar_warnings_loader import launcher
-    launcher(__revit__).Review(__revit__)
+    launcher(__revit__).Open(__revit__)
 except Exception as e:
     forms.alert(str(e), title='BIMRadar')

@@ -15,16 +15,6 @@ namespace BIMRadar.Warnings.Standalone
     }
 
     [Transaction(TransactionMode.Manual)]
-    public class ReviewCommand : IExternalCommand
-    {
-        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
-        {
-            Launcher.Review(commandData.Application);
-            return Result.Succeeded;
-        }
-    }
-
-    [Transaction(TransactionMode.Manual)]
     public class SolveViewCommand : IExternalCommand
     {
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
@@ -34,13 +24,4 @@ namespace BIMRadar.Warnings.Standalone
         }
     }
 
-    [Transaction(TransactionMode.Manual)]
-    public class ReportCommand : IExternalCommand
-    {
-        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
-        {
-            Launcher.Report(commandData.Application);
-            return Result.Succeeded;
-        }
-    }
 }

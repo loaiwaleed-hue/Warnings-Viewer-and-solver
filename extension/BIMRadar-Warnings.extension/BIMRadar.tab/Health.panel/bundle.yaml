@@ -1,5 +1,3 @@
 layout:
-  - Warnings
   - Review Warnings
-  - Solve This View
-  - Warnings Report
+  - Solve Warnings in This View

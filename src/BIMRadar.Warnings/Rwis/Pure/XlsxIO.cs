@@ -153,7 +153,7 @@ namespace BIMRadar.Warnings.Rwis.Pure
         /// <summary>Cell i of row r as text; "" when the row or cell is missing.</summary>
         public static string C(string[] r, int i)
         {
-            return (r != null && i < r.Length && r[i] != null) ? r[i] : "";
+            return (r != null && i >= 0 && i < r.Length && r[i] != null) ? r[i] : "";
         }
 
         public static double ToNum(string s)

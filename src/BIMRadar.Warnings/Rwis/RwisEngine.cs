@@ -37,6 +37,14 @@ namespace BIMRadar.Warnings.Rwis
             return s != null && s.StartsWith("RWIS|");
         }
 
+        /// <summary>The user of a run: Revit user name (Application.Username), else the Windows user name.</summary>
+        public static string CurrentUser(Document doc)
+        {
+            string revitUser = "";
+            try { revitUser = doc.Application.Username; } catch (Exception) { }
+            return RwisNames.ResolveUser(revitUser, Environment.UserName);
+        }
+
         /// <summary>The WRN 3D view of one warning type (Description = "RWIS|" + warning text, as v7 keyOf), or null.</summary>
         public static View3D FindWrnView(Document doc, string key)
         {
@@ -90,6 +98,12 @@ bool skipViews = opts.Skip3DViews || opts.ReportOnly;
 string filter = (opts.Contains ?? "").Trim();
 string rwOnlyKey = string.IsNullOrEmpty(opts.GroupKey) ? null : opts.GroupKey;   // T4: one warning type (null = v7 behaviour)
 bool skipReport = opts.SkipReport;
+// T6: one or more warning types for action 1 ("Create 3D view" for the selected rows); empty = all types in scope (v7)
+var rwKeys = new HashSet<string>();
+if (rwOnlyKey != null) rwKeys.Add(rwOnlyKey);
+if (opts.GroupKeys != null) foreach (string rwGk in opts.GroupKeys) if (!string.IsNullOrEmpty(rwGk)) rwKeys.Add(rwGk);
+bool rwSubset = rwKeys.Count > 0;
+string rwUser = CurrentUser(doc);   // T7: Revit user name (Environment.UserName when empty)
 
 string[] ACTION_NAMES = { "", "Review - 3D view per warning type (no changes)", "Solve warning type of the active WRN 3D view", "Solve - step through each warning type", "Solve ALL warnings at once" };
 
@@ -473,7 +487,7 @@ if (System.IO.File.Exists(wbPath)) {
     catch (Exception ex) { reportNote = "Existing workbook could not be read (" + ex.Message + ") - a new one was started. "; WB = new Dictionary<string, List<string[]>>(); }
 }
 string[] CFG = { "TBL_Warning_Classes", "TBL_Taxonomy", "TBL_Severity", "TBL_Assignment_Rules", "TBL_Fix_Guide", "TBL_Roles_List" };
-var tplParts = XlsxIO.Unzip(LoadTemplateBytes());   // v7: file in %AppData%\AICon\routines\...; now the embedded RWIS_Template.xlsx
+var tplParts = XlsxIO.Unzip(LoadTemplateBytes());   // v7: file in the AICon routines folder; now the embedded RWIS_Template.xlsx
 var tpl = readXlsx(tplParts);
 foreach (string n2 in CFG) if ((!WB.ContainsKey(n2) || WB[n2].Count < 2) && tpl.ContainsKey(n2)) WB[n2] = tpl[n2];
 var CLS = WB["TBL_Warning_Classes"].Skip(1).Where(r => C(r, 1).Trim().Length > 0).ToList();
@@ -679,23 +693,26 @@ Action<string> solveGroup = key => {
 
 // ================= RUN THE ACTION =================
 string stopNote = "";
-// One named transaction per run = one Ctrl+Z (AICon wrapped the v7 script in one). ReportOnly changes nothing in the model.
+// One named transaction per run = one Ctrl+Z (the AICon host wrapped the v7 script in one). ReportOnly changes nothing in the model.
 Transaction rwTx = null;
-if (!opts.ReportOnly) { rwTx = new Transaction(doc, "RWIS Warnings - " + (rwOnlyKey != null && action == 1 ? "Open 3D view of one warning type" : ACTION_NAMES[action])); rwTx.Start(); }
+if (!opts.ReportOnly) { rwTx = new Transaction(doc, "RWIS Warnings - " + (rwSubset && action == 1 ? "Create 3D view of the selected warning type(s)" : ACTION_NAMES[action])); rwTx.Start(); }
 try {
 if (action == 1) {
-    if (rwOnlyKey != null && !groupItems.ContainsKey(rwOnlyKey)) stopNote = "This warning type no longer exists in the model.";
-    foreach (string k in groupKeys) { if (rwOnlyKey != null && k != rwOnlyKey) continue; makeView(k, false); groupStatus[k] = "REVIEW"; }
-    // views of warnings that no longer exist -> mark DONE (not when only one type is opened from the Warnings window)
-    if (!opts.ReportOnly && rwOnlyKey == null)
+    int rwMissing = rwKeys.Count(rwK => !groupItems.ContainsKey(rwK));
+    if (rwMissing > 0) stopNote = rwMissing == 1 && rwKeys.Count == 1 ? "This warning type no longer exists in the model." : rwMissing + " of the selected warning types no longer exist in the model.";
+    foreach (string k in groupKeys) { if (rwSubset && !rwKeys.Contains(k)) continue; makeView(k, false); groupStatus[k] = "REVIEW"; }
+    // views of warnings that no longer exist -> mark DONE (not when only some types are opened from the Warnings window).
+    // T6: "no longer exists" = not among ANY warning of the model (v7 tested only the filtered scope, which would also rename the views of filtered-out types).
+    var rwAllTexts = new HashSet<string>(recText);
+    if (!opts.ReportOnly && !rwSubset)
     foreach (View3D v in allViews.OfType<View3D>().ToList()) {
         string k = keyOf(v);
-        if (k != null && !groupItems.ContainsKey(k) && !v.Name.Contains(" - DONE - ")) setName(v, clean("WRN -- - DONE - " + trunc(k, 80)));
+        if (k != null && !rwAllTexts.Contains(k) && !v.Name.Contains(" - DONE - ")) setName(v, clean("WRN -- - DONE - " + trunc(k, 80)));
     }
 }
 else if (action == 2) {
     string k = rwOnlyKey != null ? rwOnlyKey : keyOf(doc.ActiveView);   // T4: the Warnings window names the type
-    if (k == null) stopNote = "The active view is not a WRN review view. Run 'Review Warnings' first, open one of the 'WRN ..' 3D views, then run 'Solve This View' again.";
+    if (k == null) stopNote = "The active view is not a WRN review view. Click 'Create 3D view' in the Review Warnings window first, open one of the 'WRN ..' 3D views, then run 'Solve Warnings in This View' again.";
     else if (!groupItems.ContainsKey(k)) { stopNote = "This warning type no longer exists in the model - nothing to fix."; View rwGone = rwOnlyKey == null ? doc.ActiveView : (View)allViews.OfType<View3D>().FirstOrDefault(x => !x.IsTemplate && keyOf(x) == k); if (rwGone != null) setName(rwGone, clean("WRN -- - DONE - " + trunc(k, 80))); }
     else {
         bool go = true;
@@ -776,7 +793,7 @@ foreach (string k in groupKeys) {
 }
 
 // ================= RWIS REPORT WORKBOOK: update + save =================
-string reportPath = ""; double health = 0; int openNow = 0, solvedAicon = 0, solvedOut = 0;
+string reportPath = ""; double health = 0; int openNow = 0, solvedTool = 0, solvedOut = 0;
 if (!skipReport) {
   try {
     DateTime now = DateTime.Now;
@@ -791,7 +808,7 @@ if (!skipReport) {
     var freq = new Dictionary<string, int>();
     for (int ri = 0; ri < recText.Count; ri++) { string fk = recCls[ri][0].Length > 0 ? recCls[ri][0] : "UNCLASSIFIED"; freq[fk] = freq.ContainsKey(fk) ? freq[fk] + 1 : 1; }
 
-    string[] H = { "Rank", "Warning_ID", "Severity", "Criticality_Score", "Status", "Can_AICon_Fix", "Solved_By", "Solved_On", "What_AICon_Changed", "Deleted_Element_IDs", "Warning_Type", "Class_ID", "Taxonomy", "Warning_Text", "Element_ID_1", "Category_1", "Level_1", "Element_ID_2", "Category_2", "Level_2", "AICon_Proposed_Fix", "RWIS_Recommended_Fix", "RWIS_Alternative_Fix", "Meaning", "Likely_Causes", "Risk_If_Ignored", "Impact_Areas", "Assigned_Role", "Assigned_Person", "Coordinator_Notes", "Occurrences_Of_Type", "First_Seen", "Last_Seen", "Times_Seen", "Warning_Hash", "Model" };
+    string[] H = { "Rank", "Warning_ID", "Severity", "Criticality_Score", "Status", "Can_BIMRadar_Fix", "Solved_By", "Solved_On", "What_BIMRadar_Changed", "Deleted_Element_IDs", "Warning_Type", "Class_ID", "Taxonomy", "Warning_Text", "Element_ID_1", "Category_1", "Level_1", "Element_ID_2", "Category_2", "Level_2", "BIMRadar_Proposed_Fix", "RWIS_Recommended_Fix", "RWIS_Alternative_Fix", "Meaning", "Likely_Causes", "Risk_If_Ignored", "Impact_Areas", "Assigned_Role", "Assigned_Person", "Coordinator_Notes", "Occurrences_Of_Type", "First_Seen", "Last_Seen", "Times_Seen", "Warning_Hash", "Model" };
     int NC = H.Length;
     int cRank = 0, cId = 1, cSev = 2, cCrit = 3, cStat = 4, cCan = 5, cBy = 6, cOn = 7, cChg = 8, cDel = 9, cType = 10, cCls = 11, cTax = 12, cText = 13, cE1 = 14, cC1 = 15, cL1 = 16, cE2 = 17, cC2 = 18, cL2 = 19,
         cPlan = 20, cFix = 21, cAlt = 22, cMean = 23, cCause = 24, cRisk = 25, cImp = 26, cRole = 27, cPers = 28, cNote = 29, cFreq = 30, cFirst = 31, cLast = 32, cTimes = 33, cHash = 34, cModel = 35;
@@ -800,20 +817,22 @@ if (!skipReport) {
     var rowsAll = new List<string[]>();
     if (WB.ContainsKey("All_Warnings") && WB["All_Warnings"].Count > 1) {
         string[] ph = WB["All_Warnings"][0];
-        var map = new int[NC]; for (int q = 0; q < NC; q++) map[q] = Array.IndexOf(ph, H[q]);
+        var map = new int[NC]; for (int q = 0; q < NC; q++) map[q] = RwisNames.FindColumn(ph, H[q]);   // T7: old (AICon) column names are understood
         foreach (string[] pr in WB["All_Warnings"].Skip(1)) {
             var na = new string[NC]; for (int q = 0; q < NC; q++) na[q] = map[q] >= 0 ? C(pr, map[q]) : "";
+            na[cStat] = RwisNames.MapStatus(na[cStat]);   // T7: "SOLVED - AICon*" -> "SOLVED - BIMRadar*"; the Solved_By text is kept
             if (na[cHash].Length > 0) rowsAll.Add(na);
         }
     }
     var byHash = new Dictionary<string, string[]>();
     foreach (string[] pa in rowsAll) byHash[pa[cHash]] = pa;
-    string[] CH = { "Date_Time", "Warning_ID", "Severity", "Warning_Type", "Element_IDs", "What_AICon_Changed", "Deleted_Element_IDs", "Run", "Model" };
+    string[] CH = { "Date_Time", "Changed_By", "Warning_ID", "Severity", "Warning_Type", "Element_IDs", "What_BIMRadar_Changed", "Deleted_Element_IDs", "Run", "Model" };
     var chg = new List<string[]>();
-    if (WB.ContainsKey("AICon_Change_Log") && WB["AICon_Change_Log"].Count > 1) {
-        string[] ph2 = WB["AICon_Change_Log"][0];
-        int[] map2 = CH.Select(h2 => Array.IndexOf(ph2, h2)).ToArray();
-        foreach (string[] pr2 in WB["AICon_Change_Log"].Skip(1)) if (C(pr2, 0).Length > 0) chg.Add(map2.Select(m2 => m2 >= 0 ? C(pr2, m2) : "").ToArray());
+    List<string[]> chgOld = RwisNames.FindChangeLog(WB);   // T7: sheet BIMRadar_Change_Log, else the old AICon_Change_Log
+    if (chgOld != null) {
+        string[] ph2 = chgOld[0];
+        int[] map2 = RwisNames.MapColumns(ph2, CH);        // by header name; old column names and a missing Changed_By are handled
+        foreach (string[] pr2 in chgOld.Skip(1)) if (C(pr2, 0).Length > 0) chg.Add(map2.Select(m2 => m2 >= 0 ? C(pr2, m2) : "").ToArray());
     }
     var snap = WB.ContainsKey("Snapshot_Log") ? WB["Snapshot_Log"].Skip(1).Where(r => C(r, 0).Length > 0).ToList() : new List<string[]>();
     // older runs did not store deleted IDs - recover them from the action text
@@ -824,22 +843,22 @@ if (!skipReport) {
         return string.Join(" ", System.Text.RegularExpressions.Regex.Matches(t0.Substring(0, cut), "\\d{5,}").Cast<System.Text.RegularExpressions.Match>().Select(mt => mt.Value).ToArray());
     };
     foreach (string[] pa2 in rowsAll)
-        if (pa2[cDel].Length == 0 && pa2[cStat] == "SOLVED - AICon") { string dd = parseDeleted(pa2[cChg]); if (dd.Length > 0) { pa2[cDel] = dd; pa2[cStat] = "SOLVED - AICon (DELETED)"; } }
-    foreach (string[] cl in chg) if (cl[6].Length == 0) cl[6] = parseDeleted(cl[5]);
+        if (pa2[cDel].Length == 0 && pa2[cStat] == RwisNames.StatusSolved) { string dd = parseDeleted(pa2[cChg]); if (dd.Length > 0) { pa2[cDel] = dd; pa2[cStat] = RwisNames.StatusSolvedDeleted; } }
+    foreach (string[] cl in chg) if (cl[7].Length == 0) cl[7] = parseDeleted(cl[6]);
     string idPrefix = "WRN-" + now.ToString("yyyyMMdd") + "-";
     int nextId = rowsAll.Where(r => r[cId].StartsWith(idPrefix)).Select(r => (int)toNum(r[cId].Substring(idPrefix.Length))).DefaultIfEmpty(0).Max() + 1;
     var recRes = new string[recText.Count];
     var recDelRes = new string[recText.Count];
     for (int i = 0; i < infos.Count; i++) if (results[i] != null) { recRes[int.Parse(infos[i][9])] = results[i]; recDelRes[int.Parse(infos[i][9])] = resDel[i] ?? ""; }
 
-    int newN = 0, seenN = 0, aiconN = 0, goneN = 0;
+    int newN = 0, seenN = 0, toolN = 0, goneN = 0;
     var current = new HashSet<string>();
     for (int ri = 0; ri < recText.Count; ri++) {
         string h = recHash[ri]; if (current.Contains(h)) continue; current.Add(h);
         string[] c = recCls[ri], el = recEl[ri]; string[] row;
         if (byHash.ContainsKey(h)) {
             row = byHash[h]; seenN++;
-            if (row[cStat].StartsWith("SOLVED")) { row[cStat] = "RE-OPENED"; row[cBy] = ""; row[cOn] = ""; row[cChg] = (row[cChg].Length > 0 ? row[cChg] + " | " : "") + "warning came back on " + ts; }
+            if (row[cStat].StartsWith("SOLVED")) { row[cStat] = "RE-OPENED"; row[cBy] = ""; row[cOn] = ""; row[cChg] = (row[cChg].Length > 0 ? row[cChg] + " | " : "") + RwisNames.CameBackText + ts; }
             row[cTimes] = ((int)toNum(row[cTimes]) + 1).ToString();
         } else {
             row = new string[NC]; for (int q = 0; q < NC; q++) row[q] = "";
@@ -869,16 +888,16 @@ if (!skipReport) {
         string res = recRes[ri];
         if (res != null && actionable(res)) {
             row[cDel] = recDelRes[ri] ?? "";
-            row[cStat] = row[cDel].Length > 0 ? "SOLVED - AICon (DELETED)" : "SOLVED - AICon"; row[cBy] = "AICon"; row[cOn] = ts; row[cChg] = res; aiconN++;
-            chg.Add(new string[] { ts, row[cId], sv, c[1], string.Join(" ", recIds[ri].Select(sid).ToArray()), res, row[cDel], runLabel, doc.Title });
+            row[cStat] = row[cDel].Length > 0 ? RwisNames.StatusSolvedDeleted : RwisNames.StatusSolved; row[cBy] = RwisNames.SolvedBy(rwUser); row[cOn] = ts; row[cChg] = res; toolN++;
+            chg.Add(new string[] { ts, rwUser, row[cId], sv, c[1], string.Join(" ", recIds[ri].Select(sid).ToArray()), res, row[cDel], runLabel, doc.Title });
         } else if (res != null && res.StartsWith("MANUAL: Skipped by you")) {
             row[cChg] = "Not changed - you chose to keep the element(s) on " + ts;
         }
     }
     foreach (string[] r0 in rowsAll)
         if ((r0[cModel] == doc.Title || r0[cModel] == "") && (r0[cStat] == "OPEN" || r0[cStat] == "RE-OPENED") && !current.Contains(r0[cHash])) {
-            r0[cStat] = "SOLVED - outside AICon"; r0[cBy] = "Outside AICon (manual or other change)"; r0[cOn] = ts;
-            if (r0[cChg].Length == 0) r0[cChg] = "Not changed by AICon - the warning is no longer in the model";
+            r0[cStat] = RwisNames.StatusSolvedOutside; r0[cBy] = RwisNames.SolvedByOutside; r0[cOn] = ts;
+            if (r0[cChg].Length == 0) r0[cChg] = "Not changed by BIMRadar - the warning is no longer in the model";
             goneN++;
         }
     Func<string, int> stOrder = s => s.StartsWith("SOLVED") ? 1 : 0;
@@ -886,11 +905,11 @@ if (!skipReport) {
         .OrderByDescending(r => toNum(r[cCrit])).ThenByDescending(r => sevRank(r[cSev])).ThenBy(r => stOrder(r[cStat])).ThenBy(r => r[cType]).ThenBy(r => r[cId]).ToList();
     for (int q = 0; q < sorted.Count; q++) sorted[q][cRank] = (q + 1).ToString();
     var openRows = sorted.Where(r => !r[cStat].StartsWith("SOLVED")).ToList();
-    openNow = openRows.Count; solvedAicon = sorted.Count(r => r[cStat].StartsWith("SOLVED - AICon")); solvedOut = sorted.Count(r => r[cStat] == "SOLVED - outside AICon");
+    openNow = openRows.Count; solvedTool = sorted.Count(r => RwisNames.IsSolvedByTool(r[cStat])); solvedOut = sorted.Count(r => r[cStat] == RwisNames.StatusSolvedOutside);
     int reopened = sorted.Count(r => r[cStat] == "RE-OPENED");
     int oC = openRows.Count(r => r[cSev] == "CRITICAL"), oH = openRows.Count(r => r[cSev] == "HIGH"), oM = openRows.Count(r => r[cSev] == "MEDIUM"), oL = openRows.Count(r => r[cSev] == "LOW");
-    health = Math.Max(0, Math.Round(100 - (3.3 * oC + 0.4 * oH + 0.1 * oM + 0.05 * oL), 1));
-    snap.Add(new string[] { ts, runLabel, doc.Title, allWarnings.Count.ToString(), newN.ToString(), seenN.ToString(), aiconN.ToString(), goneN.ToString(), openNow.ToString(), oC.ToString(), oH.ToString(), oM.ToString(), oL.ToString(), health.ToString(IC) });
+    health = RwisHealth.Score(oC, oH, oM, oL);
+    snap.Add(new string[] { ts, runLabel, doc.Title, allWarnings.Count.ToString(), newN.ToString(), seenN.ToString(), toolN.ToString(), goneN.ToString(), openNow.ToString(), oC.ToString(), oH.ToString(), oM.ToString(), oL.ToString(), health.ToString(IC) });
 
     // ================= XLSX WRITER (pure code in Rwis/Pure/XlsxWriter.cs) =================
     Func<int, string> colL = XlsxWriter.ColL;
@@ -901,7 +920,7 @@ if (!skipReport) {
     Func<List<object[]>, Func<int, int, int>, string, string, Func<int, string>, string, string> sheetXml = XlsxWriter.SheetXml;
     Func<int, string> noAttr = r => "";
     Func<string, int> sevStyle = s => s == "CRITICAL" ? 5 : s == "HIGH" ? 6 : s == "MEDIUM" ? 7 : s == "LOW" ? 8 : 9;
-    Func<string, int> statStyle = s => s == "SOLVED - AICon (DELETED)" ? 24 : s == "SOLVED - AICon" ? 13 : s.StartsWith("SOLVED") ? 20 : s == "RE-OPENED" ? 15 : 14;
+    Func<string, int> statStyle = s => s == RwisNames.StatusSolvedDeleted ? 24 : s == RwisNames.StatusSolved ? 13 : s.StartsWith("SOLVED") ? 20 : s == "RE-OPENED" ? 15 : 14;
     // simple table (header + body, auto widths, frozen header, filter)
     Func<string[], List<string[]>, bool, string> simpleTable = (hdr, body, numeric) => {
         var rows = new List<object[]> { hdr.Cast<object>().ToArray() };
@@ -916,7 +935,7 @@ if (!skipReport) {
     Func<string[], List<string[]>, string> chgSheet = (hdr, body) => {
         var rows = new List<object[]> { hdr.Cast<object>().ToArray() };
         foreach (string[] b in body) rows.Add(Enumerable.Range(0, hdr.Length).Select(q => (object)C(b, q)).ToArray());
-        return sheetXml(rows, (r, ci) => r == 0 ? 1 : (C(body[r - 1], 6).Length > 0 ? (ci == 5 || ci == 6 ? 21 : 22) : (ci == 5 ? 9 : 11)), colsOf(new double[] { 17, 19, 11, 28, 22, 70, 22, 30, 34 }), freezeView(0, 1), r => r == 0 ? " ht=\"30\" customHeight=\"1\"" : "",
+        return sheetXml(rows, (r, ci) => r == 0 ? 1 : (C(body[r - 1], 7).Length > 0 ? (ci == 6 || ci == 7 ? 21 : 22) : (ci == 6 ? 9 : 11)), colsOf(new double[] { 17, 22, 19, 11, 28, 22, 70, 22, 30, 34 }), freezeView(0, 1), r => r == 0 ? " ht=\"30\" customHeight=\"1\"" : "",
             "<autoFilter ref=\"A1:" + colL(hdr.Length - 1) + Math.Max(1, rows.Count) + "\" />");
     };
     // ---- All_Warnings sheet
@@ -945,57 +964,58 @@ if (!skipReport) {
     add(new object[0], new int[0]);
     add(new object[] { "OVERVIEW" }, fill(3, 10)); merges.Add("A4:J4"); tall[3] = "22";
     int delCount = sorted.Sum(r => r[cDel].Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Length);
-    add(new object[] { "Warnings tracked (all runs)", "Open now", "Solved by AICon", "Solved outside AICon", "Re-opened", "Elements deleted by AICon", "Health score (100 = clean)" }, fill(17, 7)); tall[4] = "32";
-    add(new object[] { (double)sorted.Count, (double)openNow, (double)solvedAicon, (double)solvedOut, (double)reopened, (double)delCount, health }, new int[] { 16, 16, 16, 16, 16, delCount > 0 ? 24 : 16, 16 }); tall[5] = "34";
+    add(new object[] { "Warnings tracked (all runs)", "Open now", "Solved by BIMRadar", "Solved outside BIMRadar", "Re-opened", "Elements deleted by BIMRadar", "Health score (100 = clean)" }, fill(17, 7)); tall[4] = "32";
+    add(new object[] { (double)sorted.Count, (double)openNow, (double)solvedTool, (double)solvedOut, (double)reopened, (double)delCount, health }, new int[] { 16, 16, 16, 16, 16, delCount > 0 ? 24 : 16, 16 }); tall[5] = "34";
     add(new object[0], new int[0]);
     add(new object[] { "BY SEVERITY" }, fill(3, 10)); merges.Add("A8:J8"); tall[7] = "22";
-    add(new object[] { "Severity", "Total tracked", "Open", "Solved by AICon", "Solved outside AICon", "% of open", "Action required (RWIS)" }, fill(1, 7)); merges.Add("G9:J9"); tall[8] = "30";
+    add(new object[] { "Severity", "Total tracked", "Open", "Solved by BIMRadar", "Solved outside BIMRadar", "% of open", "Action required (RWIS)" }, fill(1, 7)); merges.Add("G9:J9"); tall[8] = "30";
     foreach (string sv in new string[] { "CRITICAL", "HIGH", "MEDIUM", "LOW" }) {
         var g = sorted.Where(r => r[cSev] == sv).ToList(); int op = g.Count(r => !r[cStat].StartsWith("SOLVED"));
         string act2 = sevT.ContainsKey(sv) ? C(sevT[sv], 8) : "";
-        add(new object[] { sv, (double)g.Count, (double)op, (double)g.Count(r => r[cStat].StartsWith("SOLVED - AICon")), (double)g.Count(r => r[cStat] == "SOLVED - outside AICon"), openNow == 0 ? "0%" : (100.0 * op / openNow).ToString("0.0", IC) + "%", act2 },
+        add(new object[] { sv, (double)g.Count, (double)op, (double)g.Count(r => RwisNames.IsSolvedByTool(r[cStat])), (double)g.Count(r => r[cStat] == RwisNames.StatusSolvedOutside), openNow == 0 ? "0%" : (100.0 * op / openNow).ToString("0.0", IC) + "%", act2 },
             new int[] { sevStyle(sv), 11, 11, 11, 11, 11, 9, 9, 9, 9 });
         merges.Add("G" + sRows.Count + ":J" + sRows.Count);
     }
     add(new object[0], new int[0]);
     add(new object[] { "WARNING TYPES  (sorted by criticality)" }, fill(3, 10)); merges.Add("A" + sRows.Count + ":J" + sRows.Count); tall[sRows.Count - 1] = "22";
-    add(new object[] { "Warning type", "Severity", "Max criticality", "Total", "Open", "Solved by AICon", "Solved outside AICon", "Can AICon fix the open ones?", "RWIS recommended fix", "Risk if ignored" }, fill(1, 10)); tall[sRows.Count - 1] = "30";
+    add(new object[] { "Warning type", "Severity", "Max criticality", "Total", "Open", "Solved by BIMRadar", "Solved outside BIMRadar", "Can BIMRadar fix the open ones?", "RWIS recommended fix", "Risk if ignored" }, fill(1, 10)); tall[sRows.Count - 1] = "30";
     foreach (var grp in sorted.GroupBy(r => r[cType] + "|" + r[cSev]).OrderByDescending(gg => gg.Max(r => toNum(r[cCrit]))).ThenByDescending(gg => sevRank(gg.First()[cSev]))) {
         var lst = grp.ToList(); var op = lst.Where(r => !r[cStat].StartsWith("SOLVED")).ToList();
         int yes = op.Count(r => r[cCan] == "Yes");
         string can = op.Count == 0 ? "-" : yes == op.Count ? "Yes (all " + yes + ")" : yes > 0 ? "Partly (" + yes + " of " + op.Count + ")" : "No - manual";
-        add(new object[] { lst[0][cType], lst[0][cSev], lst.Max(r => toNum(r[cCrit])), (double)lst.Count, (double)op.Count, (double)lst.Count(r => r[cStat].StartsWith("SOLVED - AICon")), (double)lst.Count(r => r[cStat] == "SOLVED - outside AICon"), can, lst[0][cFix], lst[0][cRisk] },
+        add(new object[] { lst[0][cType], lst[0][cSev], lst.Max(r => toNum(r[cCrit])), (double)lst.Count, (double)op.Count, (double)lst.Count(r => RwisNames.IsSolvedByTool(r[cStat])), (double)lst.Count(r => r[cStat] == RwisNames.StatusSolvedOutside), can, lst[0][cFix], lst[0][cRisk] },
             new int[] { 9, sevStyle(lst[0][cSev]), 11, 11, 11, 11, 11, can.StartsWith("No") ? 19 : 11, 9, 9 });
     }
     add(new object[0], new int[0]);
-    add(new object[] { "All_Warnings = every warning ever found in this model, open or solved, sorted by criticality (green rows = solved, RED rows = AICon deleted an element).  AICon_Change_Log = every model change AICon made.  Column_Guide = what each column means." }, fill(18, 10)); merges.Add("A" + sRows.Count + ":J" + sRows.Count);
+    add(new object[] { "All_Warnings = every warning ever found in this model, open or solved, sorted by criticality (green rows = solved, RED rows = BIMRadar deleted an element).  BIMRadar_Change_Log = every model change BIMRadar made, with the user (Changed_By).  Column_Guide = what each column means." }, fill(18, 10)); merges.Add("A" + sRows.Count + ":J" + sRows.Count);
     Func<int, int, int> sStyle = (r, ci) => r < sSt.Count && ci < sSt[r].Length ? sSt[r][ci] : 0;
     Func<int, string> sAttr = r => tall.ContainsKey(r) ? " ht=\"" + tall[r] + "\" customHeight=\"1\"" : "";
     string sMerge = "<mergeCells count=\"" + merges.Count + "\">" + string.Join("", merges.Select(m => "<mergeCell ref=\"" + m + "\" />").ToArray()) + "</mergeCells>";
 
     // ---- other sheets
-    string[] SH = { "Run_Date_Time", "Action", "Model", "Warnings_In_Model", "New_This_Run", "Seen_Before", "Solved_By_AICon_This_Run", "Solved_Outside_AICon_Since_Last_Run", "Open_After_Run", "Open_CRITICAL", "Open_HIGH", "Open_MEDIUM", "Open_LOW", "Health_Score" };
+    string[] SH = { "Run_Date_Time", "Action", "Model", "Warnings_In_Model", "New_This_Run", "Seen_Before", "Solved_By_BIMRadar_This_Run", "Solved_Outside_BIMRadar_Since_Last_Run", "Open_After_Run", "Open_CRITICAL", "Open_HIGH", "Open_MEDIUM", "Open_LOW", "Health_Score" };
     var guide = new List<string[]> {
         new string[] { "Rank", "Position when all warnings are sorted by Criticality_Score (highest first), then severity, then open before solved." },
         new string[] { "Warning_ID", "Unique ID given when the warning was first found (WRN-date-number)." },
         new string[] { "Severity", "CRITICAL / HIGH / MEDIUM / LOW from TBL_Warning_Classes." },
         new string[] { "Criticality_Score", "Severity_Score (TBL_Severity) x frequency modifier (how often this warning type occurs in the model)." },
-        new string[] { "Status", "OPEN = still in the model.  SOLVED - AICon = fixed by this tool.  SOLVED - outside AICon = disappeared without AICon (manual fix or other change).  RE-OPENED = was solved, came back." },
-        new string[] { "Can_AICon_Fix", "Yes = the tool can fix it automatically. No = manual fix needed (reason shown, e.g. pinned element)." },
-        new string[] { "Solved_By / Solved_On", "Who solved it and when." },
-        new string[] { "What_AICon_Changed", "The exact model change AICon made (element IDs, angle, deleted/kept element, renumbered value...)." },
-        new string[] { "AICon_Proposed_Fix", "What AICon will do if you run a Solve action (or the manual fix if it cannot)." },
+        new string[] { "Status", "OPEN = still in the model.  SOLVED - BIMRadar = fixed by this tool.  SOLVED - outside BIMRadar = disappeared without BIMRadar (manual fix or other change).  RE-OPENED = was solved, came back." },
+        new string[] { "Can_BIMRadar_Fix", "Yes = the tool can fix it automatically. No = manual fix needed (reason shown, e.g. pinned element)." },
+        new string[] { "Solved_By / Solved_On", "Who solved it and when. Solved_By = BIMRadar - <Revit user name>, or Outside BIMRadar for warnings that disappeared without the tool. Reports written by AICon keep their old Solved_By text." },
+        new string[] { "What_BIMRadar_Changed", "The exact model change BIMRadar made (element IDs, angle, deleted/kept element, renumbered value...)." },
+        new string[] { "BIMRadar_Proposed_Fix", "What BIMRadar will do if you run a Solve action (or the manual fix if it cannot)." },
         new string[] { "RWIS_Recommended_Fix / Alternative_Fix", "From TBL_Fix_Guide." },
         new string[] { "Meaning / Likely_Causes / Risk_If_Ignored / Impact_Areas", "From TBL_Fix_Guide, TBL_Warning_Classes and TBL_Taxonomy." },
         new string[] { "Assigned_Role", "From TBL_Assignment_Rules (CRITICAL goes to the escalation role)." },
         new string[] { "Assigned_Person / Coordinator_Notes", "Yours to fill in - kept on every run." },
         new string[] { "Occurrences_Of_Type", "How many warnings of the same type are in the model now." },
         new string[] { "First_Seen / Last_Seen / Times_Seen", "History across runs." },
+        new string[] { "Changed_By", "BIMRadar_Change_Log only: the Revit user name (Application.Username, else the Windows user) who ran the fix. Empty for changes written by older builds." },
         new string[] { "Warning_Hash", "Fingerprint (warning text + element IDs) used to recognise the same warning in later runs." },
-        new string[] { "Deleted_Element_IDs", "Elements AICon deleted to solve the warning. These rows are RED in All_Warnings and AICon_Change_Log. Before deleting any 3D element AICon highlights it (magenta) and asks you." },
+        new string[] { "Deleted_Element_IDs", "Elements BIMRadar deleted to solve the warning. These rows are RED in All_Warnings and BIMRadar_Change_Log. Before deleting any 3D element BIMRadar highlights it (magenta) and asks you." },
         new string[] { "Health score", "100 - (3.3 x open CRITICAL + 0.4 x open HIGH + 0.1 x open MEDIUM + 0.05 x open LOW)." }
     };
-    string[] SHEETS = { "RWIS_Summary", "All_Warnings", "AICon_Change_Log", "Snapshot_Log", "Column_Guide", "TBL_Warning_Classes", "TBL_Taxonomy", "TBL_Severity", "TBL_Assignment_Rules", "TBL_Fix_Guide", "TBL_Roles_List" };
+    string[] SHEETS = { "RWIS_Summary", "All_Warnings", RwisNames.ChangeLogSheet, "Snapshot_Log", "Column_Guide", "TBL_Warning_Classes", "TBL_Taxonomy", "TBL_Severity", "TBL_Assignment_Rules", "TBL_Fix_Guide", "TBL_Roles_List" };
     var bodies = new List<string> {
         sheetXml(sRows, sStyle, colsOf(new double[] { 44, 14, 14, 14, 16, 16, 18, 26, 42, 42 }), freezeView(0, 0), sAttr, sMerge),
         sheetXml(aRows, aStyle, colsOf(aW), freezeView(5, 1), r => r == 0 ? " ht=\"32\" customHeight=\"1\"" : "", "<autoFilter ref=\"A1:" + colL(NC - 1) + aRows.Count + "\" />"),
@@ -1037,8 +1057,8 @@ rwSummary.AppendLine("Fixed this run: " + results.Count(r => r != null && action
 rwSummary.AppendLine("Colours: Red CRITICAL / Orange HIGH / Yellow MEDIUM / Blue LOW / Magenta = will be deleted / Green = changed by the tool");
 rwSummary.AppendLine("Report: " + (reportPath.Length > 0 ? reportPath : "not saved"));
 rwSummary.AppendLine("Open now: " + openNow);
-rwSummary.AppendLine("Solved by AICon: " + solvedAicon);
-rwSummary.AppendLine("Solved outside AICon: " + solvedOut);
+rwSummary.AppendLine("Solved by BIMRadar: " + solvedTool);
+rwSummary.AppendLine("Solved outside BIMRadar: " + solvedOut);
 rwSummary.AppendLine("Health score: " + health.ToString(System.Globalization.CultureInfo.InvariantCulture));
 if (reportNote.Length > 0) rwSummary.AppendLine("Report note: " + reportNote.Trim());
 rwSummary.AppendLine();

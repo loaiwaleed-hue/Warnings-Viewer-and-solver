@@ -23,7 +23,7 @@ namespace BIMRadar.Warnings.Manager
         private WF.ComboBox cmbSeverity;
         private WF.TextBox txtContains;
         private WF.CheckBox chkUnpin, chkNoAsk;
-        private WF.Button btnRefresh, btnSolve, btnNext, btnSolveAll, btnReport;
+        private WF.Button btnRefresh, btnCreate, btnCreateAll, btnSolve, btnNext, btnSolveAll, btnExcel, btnHtml, btnReport;
         private WF.ListView list;
         private WF.RichTextBox details;
         private WF.TextBox txtStatus;
@@ -131,7 +131,7 @@ namespace BIMRadar.Warnings.Manager
             list.Dock = WF.DockStyle.Fill;
             list.View = WF.View.Details;
             list.FullRowSelect = true;
-            list.MultiSelect = false;
+            list.MultiSelect = true;   // "Create 3D view" works on several rows; the details / Solve / Next use a single row
             list.HideSelection = false;
             list.GridLines = true;
             list.Columns.Add("Severity", 85);
@@ -149,27 +149,59 @@ namespace BIMRadar.Warnings.Manager
             details.DetectUrls = false;
             split.Panel2.Controls.Add(details);
 
-            // ---- row 3: buttons
-            var buttons = new WF.FlowLayoutPanel();
-            buttons.Dock = WF.DockStyle.Fill;
-            buttons.AutoSize = true;
-            buttons.AutoSizeMode = WF.AutoSizeMode.GrowAndShrink;
-            buttons.WrapContents = true;
-            buttons.Margin = new WF.Padding(0, 6, 0, 0);
-            root.Controls.Add(buttons, 0, 3);
+            // ---- row 3: buttons (two rows: views and fixing, reports)
+            var btnRows = new WF.TableLayoutPanel();
+            btnRows.Dock = WF.DockStyle.Fill;
+            btnRows.AutoSize = true;
+            btnRows.AutoSizeMode = WF.AutoSizeMode.GrowAndShrink;
+            btnRows.ColumnCount = 1;
+            btnRows.RowCount = 2;
+            btnRows.ColumnStyles.Add(new WF.ColumnStyle(WF.SizeType.Percent, 100f));
+            btnRows.RowStyles.Add(new WF.RowStyle(WF.SizeType.AutoSize));
+            btnRows.RowStyles.Add(new WF.RowStyle(WF.SizeType.AutoSize));
+            btnRows.Margin = new WF.Padding(0, 6, 0, 0);
+            root.Controls.Add(btnRows, 0, 3);
 
-            btnSolve = MakeButton("Solve this type");
+            var rowViews = new WF.FlowLayoutPanel();
+            rowViews.Dock = WF.DockStyle.Fill;
+            rowViews.AutoSize = true;
+            rowViews.AutoSizeMode = WF.AutoSizeMode.GrowAndShrink;
+            rowViews.WrapContents = true;
+            rowViews.Margin = new WF.Padding(0, 0, 0, 6);
+            btnRows.Controls.Add(rowViews, 0, 0);
+
+            var rowReports = new WF.FlowLayoutPanel();
+            rowReports.Dock = WF.DockStyle.Fill;
+            rowReports.AutoSize = true;
+            rowReports.AutoSizeMode = WF.AutoSizeMode.GrowAndShrink;
+            rowReports.WrapContents = true;
+            rowReports.Margin = new WF.Padding(0);
+            btnRows.Controls.Add(rowReports, 0, 1);
+
+            btnCreate = MakeButton("Create 3D view");
+            btnCreateAll = MakeButton("Create 3D views for all");
             btnNext = MakeButton("Next type");
+            btnSolve = MakeButton("Solve this type");
             btnSolveAll = MakeButton("Solve all...");
+            btnExcel = MakeButton("Export Excel report");
+            btnHtml = MakeButton("Export HTML report");
             btnReport = MakeButton("Open report");
-            buttons.Controls.Add(btnSolve);
-            buttons.Controls.Add(btnNext);
-            buttons.Controls.Add(btnSolveAll);
-            buttons.Controls.Add(btnReport);
+            rowViews.Controls.Add(btnCreate);
+            rowViews.Controls.Add(btnCreateAll);
+            rowViews.Controls.Add(btnNext);
+            rowViews.Controls.Add(btnSolve);
+            rowViews.Controls.Add(btnSolveAll);
+            rowReports.Controls.Add(btnExcel);
+            rowReports.Controls.Add(btnHtml);
+            rowReports.Controls.Add(btnReport);
+            tip.SetToolTip(btnCreate, "Create (or update) the WRN 3D view of every selected warning type (Ctrl / Shift to select several). Elements are not changed.");
+            tip.SetToolTip(btnCreateAll, "Create (or update) a WRN 3D view for every warning type in the list (respects the severity and Contains filters). Elements are not changed.");
+            tip.SetToolTip(btnNext, "Select the next warning type and open its WRN 3D view if it has one.");
             tip.SetToolTip(btnSolve, "Fix the selected warning type (v7 'Solve warning type'), with its confirmations. One Ctrl+Z undoes it.");
-            tip.SetToolTip(btnNext, "Select the next warning type and open its WRN 3D view.");
             tip.SetToolTip(btnSolveAll, "Fix every warning type in the list (v7 'Solve ALL'). One Ctrl+Z undoes everything.");
-            tip.SetToolTip(btnReport, "Open Desktop\\RWIS Reports\\<model>_RWIS_Warnings_Report.xlsx");
+            tip.SetToolTip(btnExcel, "Update Desktop\\RWIS Reports\\<model>_RWIS_Warnings_Report.xlsx now (no views, nothing in the model changes).");
+            tip.SetToolTip(btnHtml, "Update the report, then write Desktop\\RWIS Reports\\<model>_RWIS_Health_Report.html and open it.");
+            tip.SetToolTip(btnReport, "Open the existing Excel report.");
 
             // ---- row 4: status line
             txtStatus = new WF.TextBox();
@@ -189,6 +221,10 @@ namespace BIMRadar.Warnings.Manager
             list.SelectedIndexChanged += delegate { OnSelectionChanged(); };
             openTimer.Interval = 400;
             openTimer.Tick += delegate { OpenTimerTick(); };
+            btnCreate.Click += delegate { OnCreate(); };
+            btnCreateAll.Click += delegate { OnCreateAll(); };
+            btnExcel.Click += delegate { OnExport(WarningsHandler.ActExcel); };
+            btnHtml.Click += delegate { OnExport(WarningsHandler.ActHtml); };
             btnSolve.Click += delegate { OnSolve(); };
             btnNext.Click += delegate { OnNext(); };
             btnSolveAll.Click += delegate { OnSolveAll(); };
@@ -272,6 +308,11 @@ namespace BIMRadar.Warnings.Manager
 
         private bool RaiseRequest(string request, string key)
         {
+            return RaiseRequest(request, key, null);
+        }
+
+        private bool RaiseRequest(string request, string key, List<string> keys)
+        {
             if (busy)
             {
                 SetStatus("Revit is still working on the previous request.", false);
@@ -279,13 +320,14 @@ namespace BIMRadar.Warnings.Manager
             }
             H.Request = request;
             H.Key = key;
+            H.Keys = keys;
             H.UnpinToFix = chkUnpin.Checked;
             H.SkipConfirmation = chkNoAsk.Checked;
             H.SeverityChoice = SeverityChoice();
             H.Contains = txtContains.Text;
             busy = true;
             UpdateButtons();
-            SetStatus(request == WarningsHandler.ActRefresh ? "Reading the warnings ..." : "Working in Revit ...", false);
+            SetStatus(request == WarningsHandler.ActRefresh ? "Reading the warnings ..." : request == WarningsHandler.ActOpen ? "Opening the view ..." : "Working in Revit ...", false);
             ExternalEventRequest r;
             try
             {
@@ -320,6 +362,18 @@ namespace BIMRadar.Warnings.Manager
         {
             if (list.SelectedItems.Count == 0) return null;
             return list.SelectedItems[0].Tag as RwisGroupInfo;
+        }
+
+        /// <summary>Warning types of all selected rows, in list order.</summary>
+        private List<RwisGroupInfo> SelectedGroups()
+        {
+            var r = new List<RwisGroupInfo>();
+            foreach (WF.ListViewItem it in list.SelectedItems)
+            {
+                RwisGroupInfo g = it.Tag as RwisGroupInfo;
+                if (g != null) r.Add(g);
+            }
+            return r;
         }
 
         private int SelectedIndex()
@@ -393,11 +447,15 @@ namespace BIMRadar.Warnings.Manager
 
         private void UpdateButtons()
         {
-            bool has = Selected() != null;
+            int selected = list.SelectedItems.Count;
             btnRefresh.Enabled = !busy;
-            btnSolve.Enabled = !busy && has;
+            btnCreate.Enabled = !busy && selected > 0;
+            btnCreateAll.Enabled = !busy && shown.Count > 0;
+            btnSolve.Enabled = !busy && selected == 1;
             btnNext.Enabled = !busy && shown.Count > 0;
             btnSolveAll.Enabled = !busy && shown.Count > 0;
+            btnExcel.Enabled = !busy && ListDocTitle.Length > 0;
+            btnHtml.Enabled = !busy && ListDocTitle.Length > 0;
             btnReport.Enabled = true;
         }
 
@@ -428,10 +486,17 @@ namespace BIMRadar.Warnings.Manager
         {
             details.Clear();
             RwisGroupInfo g = Selected();
+            if (list.SelectedItems.Count > 1)
+            {
+                details.SelectionFont = fontHead;
+                details.SelectedText = list.SelectedItems.Count + " warning types selected\n";
+                AddText("Click 'Create 3D view' to make or update their WRN 3D views. Select one row to see its meaning, causes and fix.", false);
+                return;
+            }
             if (g == null)
             {
                 details.SelectionFont = Font;
-                details.SelectedText = all.Count == 0 ? "No warnings in this model (or the list is not read yet)." : "Select a warning type to see its meaning, causes and fix, and to open its WRN 3D view.";
+                details.SelectedText = all.Count == 0 ? "No warnings in this model (or the list is not read yet)." : "Select a warning type to see its meaning, causes and fix. Its WRN 3D view opens if it exists; use Create 3D view to make it.";
                 return;
             }
             details.SelectionStart = 0;
@@ -456,14 +521,15 @@ namespace BIMRadar.Warnings.Manager
             if (loading) return;
             ShowDetails();
             UpdateButtons();
-            // open the WRN view when the selection settles (arrow keys do not start one view per row)
+            // show the type's existing WRN view when the selection settles (arrow keys do not start one request per row); one row only, never creates a view
             openTimer.Stop();
-            if (Selected() != null) openTimer.Start();
+            if (list.SelectedItems.Count == 1) openTimer.Start();
         }
 
         private void OpenTimerTick()
         {
             openTimer.Stop();
+            if (list.SelectedItems.Count != 1) return;
             RwisGroupInfo g = Selected();
             if (g == null) return;
             if (busy) { openTimer.Start(); return; }   // try again when Revit is free
@@ -478,15 +544,40 @@ namespace BIMRadar.Warnings.Manager
                 SetStatus(shown.Count == 0 ? "The list is empty." : "This is the last warning type of the list.", false);
                 return;
             }
+            list.SelectedItems.Clear();
             list.Items[n].Selected = true;
             list.Items[n].Focused = true;
             list.EnsureVisible(n);
-            // OnSelectionChanged started the timer: open now instead (if Revit is busy the timer opens it later)
+            // OnSelectionChanged started the timer: show the view now instead (if Revit is busy the timer opens it later)
             if (!busy)
             {
                 openTimer.Stop();
                 RaiseRequest(WarningsHandler.ActOpen, shown[n].Key);
             }
+        }
+
+        private void OnCreate()
+        {
+            List<RwisGroupInfo> sel = SelectedGroups();
+            if (sel.Count == 0) { SetStatus("Select one or more warning types first.", false); return; }
+            var keys = new List<string>();
+            foreach (RwisGroupInfo g in sel) keys.Add(g.Key);
+            openTimer.Stop();
+            RaiseRequest(WarningsHandler.ActCreate, keys[0], keys);
+        }
+
+        private void OnCreateAll()
+        {
+            if (shown.Count == 0) { SetStatus("The list is empty.", false); return; }
+            openTimer.Stop();
+            RaiseRequest(WarningsHandler.ActCreateAll, null);
+        }
+
+        private void OnExport(string request)
+        {
+            if (ListDocTitle.Length == 0) { SetStatus("Click Refresh first so the model is known.", false); return; }
+            openTimer.Stop();
+            RaiseRequest(request, null);
         }
 
         private void OnSolve()
@@ -531,7 +622,7 @@ namespace BIMRadar.Warnings.Manager
                 string path = RwisEngine.ReportPathFor(ListDocTitle);
                 if (!System.IO.File.Exists(path))
                 {
-                    SetStatus("No report yet: " + path + "\nSolve a type, or use 'Warnings Report' on the ribbon, to create it.", false);
+                    SetStatus("No report yet: " + path + "\nClick 'Export Excel report' to create it.", false);
                     return;
                 }
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });

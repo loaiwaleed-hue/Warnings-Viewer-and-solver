@@ -41,6 +41,9 @@ namespace BIMRadar.Warnings.Rwis
         /// </summary>
         public string GroupKey = "";
 
+        /// <summary>T6: several warning types for action 1 (the window's "Create 3D view" with a multi-row selection). Added to GroupKey when both are set. Empty = all types in scope.</summary>
+        public List<string> GroupKeys;
+
         /// <summary>Read-only scan: collect, classify and plan (preview) like Run, then stop before any view, transaction or report. The result is ScanResult.</summary>
         public bool ScanOnly;
 

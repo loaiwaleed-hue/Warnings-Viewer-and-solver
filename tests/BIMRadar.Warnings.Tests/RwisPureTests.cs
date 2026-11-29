@@ -266,7 +266,7 @@ namespace BIMRadar.Warnings.Tests
 
     public class XlsxTests
     {
-        private static readonly string[] SheetNames = { "RWIS_Summary", "All_Warnings", "AICon_Change_Log", "Snapshot_Log", "Column_Guide", "TBL_Warning_Classes", "TBL_Taxonomy", "TBL_Severity", "TBL_Assignment_Rules", "TBL_Fix_Guide", "TBL_Roles_List" };
+        private static readonly string[] SheetNames = { "RWIS_Summary", "All_Warnings", "BIMRadar_Change_Log", "Snapshot_Log", "Column_Guide", "TBL_Warning_Classes", "TBL_Taxonomy", "TBL_Severity", "TBL_Assignment_Rules", "TBL_Fix_Guide", "TBL_Roles_List" };
 
         private static string Sheet(List<object[]> rows)
         {
