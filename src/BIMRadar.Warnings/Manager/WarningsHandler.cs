@@ -33,6 +33,17 @@ namespace BIMRadar.Warnings.Manager
         public bool SkipConfirmation;
         public string SeverityChoice = "All";    // for Solve all: the same filter as the list
         public string Contains = "";
+        public string ReportFolder;              // T9: folder chosen in the window for an export; null = the remembered folder of the model
+
+        private bool OpenFailed;                 // the HTML report was written but could not be opened (reported as an error)
+
+        // T9: the report folder of this run (every run that writes the report uses the same folder as the exports of the model)
+        private string FolderFor(UIApplication app)
+        {
+            if (!string.IsNullOrEmpty(ReportFolder)) return ReportFolder;
+            try { return RwisReportFolders.ForModel(app.ActiveUIDocument.Document.Title); }
+            catch (Exception) { return RwisReportFolders.DefaultFolder(); }
+        }
 
         public string GetName()
         {
@@ -46,6 +57,7 @@ namespace BIMRadar.Warnings.Manager
             string req = Request, key = Key;
             string status = "", title = null;
             bool error = false;
+            OpenFailed = false;
             List<RwisGroupInfo> groups = null;
             try
             {
@@ -113,6 +125,7 @@ namespace BIMRadar.Warnings.Manager
                 status = "Error: " + ex3.Message;
                 error = true;
             }
+            if (OpenFailed) error = true;
             try
             {
                 f.Finish(status, error, groups, title, key);
@@ -148,6 +161,7 @@ namespace BIMRadar.Warnings.Manager
             o.Action = 1;
             o.GroupKeys = new List<string>(keys);
             o.SkipReport = true;
+            o.ReportFolder = FolderFor(app);
             string text = RwisEngine.Run(app, o);
             string note = NoteOf(text);
             int have = 0;
@@ -164,6 +178,7 @@ namespace BIMRadar.Warnings.Manager
             o.Severities = RwisSeverity.Parse(SeverityChoice);
             o.Contains = Contains ?? "";
             o.SkipReport = true;
+            o.ReportFolder = FolderFor(app);
             string text = RwisEngine.Run(app, o);
             string note = NoteOf(text);
             string types = ValueOf(text, "Number of warning types:");
@@ -171,9 +186,10 @@ namespace BIMRadar.Warnings.Manager
         }
 
         // The old "Warnings Report" button: collect, classify and update the Excel report only (no views, no model change).
-        private static string RunReportOnly(UIApplication app, out string text)
+        private string RunReportOnly(UIApplication app, out string text)
         {
             var o = new RwisOptions();
+            o.ReportFolder = FolderFor(app);
             o.Action = 1;
             o.Skip3DViews = true;
             o.ReportOnly = true;
@@ -184,7 +200,14 @@ namespace BIMRadar.Warnings.Manager
         private string ExportExcel(UIApplication app)
         {
             string text;
-            return RunReportOnly(app, out text);
+            string summary = RunReportOnly(app, out text);
+            string xlsx = ValueOf(text, "Report:");
+            if (xlsx.Length == 0 || xlsx == "not saved")
+            {
+                string note = ValueOf(text, "Report note:");
+                throw new InvalidOperationException("The Excel report could not be written" + (note.Length > 0 ? ": " + note : ".") + "\nFolder: " + FolderFor(app));
+            }
+            return "Excel report: " + xlsx + "  |  " + summary;
         }
 
         // Report-only run first (the data is then current), then the HTML is built from the sheets of the workbook that run wrote.
@@ -194,7 +217,10 @@ namespace BIMRadar.Warnings.Manager
             string summary = RunReportOnly(app, out text);
             string xlsx = ValueOf(text, "Report:");
             if (xlsx.Length == 0 || xlsx == "not saved" || !System.IO.File.Exists(xlsx))
-                return "The Excel report could not be written, so no HTML report was made.  |  " + summary;
+            {
+                string note = ValueOf(text, "Report note:");
+                throw new InvalidOperationException("The Excel report could not be written, so no HTML report was made" + (note.Length > 0 ? ": " + note : ".") + "\nFolder: " + FolderFor(app));
+            }
             var wb = XlsxIO.ReadXlsx(XlsxIO.UnzipFile(xlsx));
             RwisReportData d = RwisReportData.FromWorkbook(wb, doc.Title, RwisEngine.CurrentUser(doc), DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
             string html = RwisHtmlReport.Build(d);
@@ -202,8 +228,8 @@ namespace BIMRadar.Warnings.Manager
             System.IO.File.WriteAllText(path, html, new System.Text.UTF8Encoding(true));
             string opened = "";
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
-            catch (Exception ex) { opened = "  (could not open it: " + ex.Message + ")"; }
-            return "HTML report: " + path + opened + "  |  " + summary;
+            catch (Exception ex) { opened = "  (could not open it: " + ex.Message + ")"; OpenFailed = true; }
+            return "Excel report: " + xlsx + "  |  HTML report: " + path + opened + "  |  " + summary;
         }
 
         // v7 action 2 for one group, all v7 confirmations (Fix this warning type, magenta / green Delete / Keep / Delete all).
@@ -221,6 +247,7 @@ namespace BIMRadar.Warnings.Manager
             o.GroupKey = key;
             o.UnpinToFix = UnpinToFix;
             o.SkipConfirmation = SkipConfirmation;
+            o.ReportFolder = FolderFor(app);
             string text = RwisEngine.Run(app, o);
             return RwisSummary.Condense(text, RwisEngine.TypesMarker);
         }
@@ -235,6 +262,7 @@ namespace BIMRadar.Warnings.Manager
             o.UnpinToFix = UnpinToFix;
             o.SkipConfirmation = SkipConfirmation;
             o.SolveAllConfirmed = true;
+            o.ReportFolder = FolderFor(app);
             string text = RwisEngine.Run(app, o);
             return RwisSummary.Condense(text, RwisEngine.TypesMarker);
         }

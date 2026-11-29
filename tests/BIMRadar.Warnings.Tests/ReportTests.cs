@@ -21,6 +21,26 @@ namespace BIMRadar.Warnings.Tests
             Assert.Equal(expected, RwisNames.MapStatus(input));
         }
 
+        [Theory]
+        [InlineData("AICon", "BIMRadar")]
+        [InlineData("  aicon ", "BIMRadar")]
+        [InlineData("AICON", "BIMRadar")]
+        [InlineData("Outside AICon (manual or other change)", "Outside BIMRadar (manual or other change)")]
+        [InlineData("BIMRadar - anna", "BIMRadar - anna")]
+        [InlineData("AICon - anna", "AICon - anna")]
+        [InlineData("Ben", "Ben")]
+        [InlineData("", "")]
+        public void MapSolvedBy_MapsOnlyTheExactOldTexts(string input, string expected)
+        {
+            Assert.Equal(expected, RwisNames.MapSolvedBy(input));
+        }
+
+        [Fact]
+        public void MapSolvedBy_NullGivesEmpty()
+        {
+            Assert.Equal("", RwisNames.MapSolvedBy(null));
+        }
+
         [Fact]
         public void MapStatus_NullGivesEmpty()
         {
@@ -143,7 +163,8 @@ namespace BIMRadar.Warnings.Tests
             Assert.Equal("SOLVED - BIMRadar", d.Warnings[0].Status);
             Assert.Equal("SOLVED - BIMRadar (DELETED)", d.Warnings[1].Status);
             Assert.Equal("SOLVED - outside BIMRadar", d.Warnings[2].Status);
-            Assert.Equal("AICon", d.Warnings[0].SolvedBy);           // old Solved_By value is kept
+            Assert.Equal("BIMRadar", d.Warnings[0].SolvedBy);        // T9: old Solved_By "AICon" is migrated
+            Assert.Equal("Outside BIMRadar (manual or other change)", d.Warnings[2].SolvedBy);
             Assert.Equal("Joined 2 walls", d.Warnings[0].Changed);   // read through the old column name
             Assert.Equal("Yes", d.Warnings[0].CanFix);
             Assert.Equal(1, d.Snapshots.Count);
@@ -151,7 +172,7 @@ namespace BIMRadar.Warnings.Tests
             Assert.Equal(1, d.Snapshots[0].SolvedOutside);
             Assert.Equal(2, d.Changes.Count);
             Assert.Equal("123456", d.Changes[1].DeletedIds);
-            Assert.All(d.Changes, c => Assert.Equal("AICon", c.User));   // no Changed_By: the old Solved_By text is used
+            Assert.All(d.Changes, c => Assert.Equal("BIMRadar", c.User));   // no Changed_By: the (migrated) Solved_By text is used
         }
 
         [Fact]
@@ -397,6 +418,60 @@ namespace BIMRadar.Warnings.Tests
             int n = 0, i = 0;
             while ((i = text.IndexOf(part, i, System.StringComparison.Ordinal)) >= 0) { n++; i += part.Length; }
             return n;
+        }
+    }
+
+    public class ReportFolderTests
+    {
+        [Fact]
+        public void Resolve_BlankGivesDesktopDefault()
+        {
+            Assert.EndsWith("RWIS Reports", RwisReportFolders.Resolve(null));
+            Assert.EndsWith("RWIS Reports", RwisReportFolders.Resolve("  "));
+            Assert.Equal("X:\\reports", RwisReportFolders.Resolve(" X:\\reports "));
+        }
+
+        [Fact]
+        public void Parse_ToleratesCorruptLines()
+        {
+            var d = RwisReportFolders.Parse("Model A\tD:\\one\r\nno tab here\n\tD:\\nokey\nModel B\t\nmodel a\tD:\\two\n");
+            Assert.Equal(1, d.Count);
+            Assert.Equal("D:\\two", d["Model A"]);   // last line wins, keys ignore case
+            Assert.Empty(RwisReportFolders.Parse(null));
+            Assert.Empty(RwisReportFolders.Parse("\0\0garbage"));
+        }
+
+        [Fact]
+        public void SetAndGet_RoundTripPerModel()
+        {
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "bimradar_t9_" + System.Guid.NewGuid().ToString("N"));
+            string file = System.IO.Path.Combine(dir, "report_folders.txt");
+            try
+            {
+                Assert.Null(RwisReportFolders.Get(file, "Model A"));   // missing file
+                Assert.True(RwisReportFolders.Set(file, "Model A", "D:\\a"));
+                Assert.True(RwisReportFolders.Set(file, "Model B", "D:\\b"));
+                Assert.True(RwisReportFolders.Set(file, "Model A", "D:\\a2"));
+                Assert.Equal("D:\\a2", RwisReportFolders.Get(file, "Model A"));
+                Assert.Equal("D:\\b", RwisReportFolders.Get(file, "Model B"));
+                Assert.Null(RwisReportFolders.Get(file, "Model C"));
+                System.IO.File.WriteAllText(file, "\u0001\u0002 not a settings file");
+                Assert.Null(RwisReportFolders.Get(file, "Model A"));   // corrupt file = nothing remembered
+                Assert.True(RwisReportFolders.Set(file, "Model A", "D:\\again"));   // and it is repaired on the next save
+                Assert.Equal("D:\\again", RwisReportFolders.Get(file, "Model A"));
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(dir, true); } catch (System.Exception) { }
+            }
+        }
+
+        [Fact]
+        public void Set_RejectsEmptyKeyOrFolder()
+        {
+            string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "bimradar_t9_never_" + System.Guid.NewGuid().ToString("N"), "f.txt");
+            Assert.False(RwisReportFolders.Set(file, "", "D:\\a"));
+            Assert.False(RwisReportFolders.Set(file, "Model", " "));
         }
     }
 }

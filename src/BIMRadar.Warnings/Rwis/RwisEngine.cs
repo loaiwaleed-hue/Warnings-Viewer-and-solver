@@ -61,7 +61,13 @@ namespace BIMRadar.Warnings.Rwis
         /// <summary>Full path of the Excel report of a model (same folder and name rule as the LOAD section of Run): Desktop\RWIS Reports\&lt;model&gt;_RWIS_Warnings_Report.xlsx.</summary>
         public static string ReportPathFor(string docTitle)
         {
-            string dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "RWIS Reports");
+            return ReportPathFor(docTitle, null);
+        }
+
+        /// <summary>T9: the same for a chosen report folder (null / empty = Desktop\RWIS Reports).</summary>
+        public static string ReportPathFor(string docTitle, string reportFolder)
+        {
+            string dir = RwisReportFolders.Resolve(reportFolder);
             string safe = new string((docTitle ?? "").Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch).ToArray());
             return System.IO.Path.Combine(dir, safe + "_RWIS_Warnings_Report.xlsx");
         }
@@ -477,7 +483,7 @@ Func<string[], int, string> C = XlsxIO.C;
 Func<string, double> toNum = XlsxIO.ToNum;
 
 // ================= LOAD (or seed) THE MASTER WORKBOOK =================
-string reportDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "RWIS Reports");
+string reportDir = RwisReportFolders.Resolve(opts.ReportFolder);   // T9: the folder of the window (null = Desktop\RWIS Reports)
 string safeModel = new string(doc.Title.Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch).ToArray());
 string wbPath = System.IO.Path.Combine(reportDir, safeModel + "_RWIS_Warnings_Report.xlsx");
 var WB = new Dictionary<string, List<string[]>>();
@@ -712,7 +718,7 @@ if (action == 1) {
 }
 else if (action == 2) {
     string k = rwOnlyKey != null ? rwOnlyKey : keyOf(doc.ActiveView);   // T4: the Warnings window names the type
-    if (k == null) stopNote = "The active view is not a WRN review view. Click 'Create 3D view' in the Review Warnings window first, open one of the 'WRN ..' 3D views, then run 'Solve Warnings in This View' again.";
+    if (k == null) stopNote = "The active view is not a WRN review view. Click 'Create 3D view' in the Review and Solve Warnings window first, open one of the 'WRN ..' 3D views, then run 'Solve Warnings in This View' again.";
     else if (!groupItems.ContainsKey(k)) { stopNote = "This warning type no longer exists in the model - nothing to fix."; View rwGone = rwOnlyKey == null ? doc.ActiveView : (View)allViews.OfType<View3D>().FirstOrDefault(x => !x.IsTemplate && keyOf(x) == k); if (rwGone != null) setName(rwGone, clean("WRN -- - DONE - " + trunc(k, 80))); }
     else {
         bool go = true;
@@ -762,7 +768,7 @@ else if (action == 4) {
     if (!skipConfirm && !opts.SolveAllConfirmed && nAct > 0) {
         var td = new TaskDialog("RWIS - solve ALL");
         td.MainInstruction = string.Format("Fix {0} warnings across {1} warning types now?", nAct, groupKeys.Count(k => groupItems[k].Any(i => actionable(plans[i]))));
-        td.MainContent = "Every change is logged in the RWIS Warnings Report (Desktop\\RWIS Reports) and shown in green in a 'WRN .. DONE' 3D view per type. One Ctrl+Z undoes everything.";
+        td.MainContent = "Every change is logged in the RWIS Warnings Report (the report folder, default Desktop\\RWIS Reports) and shown in green in a 'WRN .. DONE' 3D view per type. One Ctrl+Z undoes everything.";
         td.ExpandedContent = string.Join("\n", groupKeys.Select(k => string.Format("[{0}] {1} x{2}", infos[groupItems[k][0]][4], trunc(k, 70), groupItems[k].Count)).ToArray());
         td.CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No;
         go = td.Show() == TaskDialogResult.Yes;
@@ -820,7 +826,8 @@ if (!skipReport) {
         var map = new int[NC]; for (int q = 0; q < NC; q++) map[q] = RwisNames.FindColumn(ph, H[q]);   // T7: old (AICon) column names are understood
         foreach (string[] pr in WB["All_Warnings"].Skip(1)) {
             var na = new string[NC]; for (int q = 0; q < NC; q++) na[q] = map[q] >= 0 ? C(pr, map[q]) : "";
-            na[cStat] = RwisNames.MapStatus(na[cStat]);   // T7: "SOLVED - AICon*" -> "SOLVED - BIMRadar*"; the Solved_By text is kept
+            na[cStat] = RwisNames.MapStatus(na[cStat]);   // T7: "SOLVED - AICon*" -> "SOLVED - BIMRadar*"
+            na[cBy] = RwisNames.MapSolvedBy(na[cBy]);     // T9: Solved_By "AICon" -> "BIMRadar", "Outside AICon (...)" -> "Outside BIMRadar (...)"
             if (na[cHash].Length > 0) rowsAll.Add(na);
         }
     }
@@ -1001,7 +1008,7 @@ if (!skipReport) {
         new string[] { "Criticality_Score", "Severity_Score (TBL_Severity) x frequency modifier (how often this warning type occurs in the model)." },
         new string[] { "Status", "OPEN = still in the model.  SOLVED - BIMRadar = fixed by this tool.  SOLVED - outside BIMRadar = disappeared without BIMRadar (manual fix or other change).  RE-OPENED = was solved, came back." },
         new string[] { "Can_BIMRadar_Fix", "Yes = the tool can fix it automatically. No = manual fix needed (reason shown, e.g. pinned element)." },
-        new string[] { "Solved_By / Solved_On", "Who solved it and when. Solved_By = BIMRadar - <Revit user name>, or Outside BIMRadar for warnings that disappeared without the tool. Reports written by AICon keep their old Solved_By text." },
+        new string[] { "Solved_By / Solved_On", "Who solved it and when. Solved_By = BIMRadar - <Revit user name>, or Outside BIMRadar for warnings that disappeared without the tool. Reports written by AICon are migrated on load (Solved_By "AICon" becomes "BIMRadar")." },
         new string[] { "What_BIMRadar_Changed", "The exact model change BIMRadar made (element IDs, angle, deleted/kept element, renumbered value...)." },
         new string[] { "BIMRadar_Proposed_Fix", "What BIMRadar will do if you run a Solve action (or the manual fix if it cannot)." },
         new string[] { "RWIS_Recommended_Fix / Alternative_Fix", "From TBL_Fix_Guide." },

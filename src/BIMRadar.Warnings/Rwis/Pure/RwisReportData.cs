@@ -82,7 +82,7 @@ namespace BIMRadar.Warnings.Rwis.Pure
                     var w = new RwisReportWarning();
                     w.Id = XlsxIO.C(r, cId); w.Severity = XlsxIO.C(r, cSev); w.Status = RwisNames.MapStatus(XlsxIO.C(r, cStat)); w.Type = XlsxIO.C(r, cType);
                     w.Text = XlsxIO.C(r, cText); w.ElementId = XlsxIO.C(r, cE1); w.Level = XlsxIO.C(r, cL1); w.RecommendedFix = XlsxIO.C(r, cFix);
-                    w.CanFix = XlsxIO.C(r, cCan); w.SolvedBy = XlsxIO.C(r, cBy); w.Changed = XlsxIO.C(r, cChg); w.LastSeen = XlsxIO.C(r, cLast);
+                    w.CanFix = XlsxIO.C(r, cCan); w.SolvedBy = RwisNames.MapSolvedBy(XlsxIO.C(r, cBy)); w.Changed = XlsxIO.C(r, cChg); w.LastSeen = XlsxIO.C(r, cLast);
                     w.Criticality = XlsxIO.ToNum(XlsxIO.C(r, cCrit));
                     d.Warnings.Add(w);
                 }

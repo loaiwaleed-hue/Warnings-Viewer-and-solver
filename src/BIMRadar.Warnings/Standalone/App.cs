@@ -73,10 +73,8 @@ namespace BIMRadar.Warnings.Standalone
             string asm = typeof(App).Assembly.Location;
             string ns = "BIMRadar.Warnings.Standalone.";
 
-            AddButton(panel, asm, ns, "BIMRadar_Warnings_Open", "Review\nWarnings", "OpenCommand",
-                "Open the Review Warnings window: warning types by severity, 3D views, solving, Excel and HTML reports.", "Warnings");
-            AddButton(panel, asm, ns, "BIMRadar_Warnings_SolveView", "Solve Warnings\nin This View", "SolveViewCommand",
-                "Solve the warning type of the active WRN 3D view.", "Solve");
+            AddButton(panel, asm, ns, "BIMRadar_Warnings_Open", "Review and Solve\nWarnings", "OpenCommand",
+                "Open the Warnings window: review warning types by severity, create 3D views, solve warnings, export Excel and HTML reports.", "Warnings");
         }
 
         private static void AddButton(RibbonPanel panel, string asm, string ns, string id, string text, string command, string tooltip, string icon)

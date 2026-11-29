@@ -52,5 +52,8 @@ namespace BIMRadar.Warnings.Rwis
 
         /// <summary>Action 4: the caller (Warnings window) already asked "Fix N warnings ... ?", so the engine skips its own Yes/No dialog. The delete confirmations stay.</summary>
         public bool SolveAllConfirmed;
+
+        /// <summary>T9: folder of the Excel report (history is read from and written to it; the HTML report goes next to it). null / empty = Desktop\RWIS Reports.</summary>
+        public string ReportFolder;
     }
 }

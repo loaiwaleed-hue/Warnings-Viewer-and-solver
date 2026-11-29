@@ -35,6 +35,7 @@ namespace BIMRadar.Warnings.Manager
         private List<RwisGroupInfo> shown = new List<RwisGroupInfo>();   // after the severity / text filters
         private bool loading;   // list is being rebuilt: selection changes are not user actions
         private bool busy;      // a request is with the ExternalEvent
+        private string lastRequest = "";   // the request the ExternalEvent is working on (T9: export errors get a message box)
 
         /// <summary>Title of the Revit document the list was scanned from ("" before the first scan).</summary>
         public string ListDocTitle = "";
@@ -199,8 +200,8 @@ namespace BIMRadar.Warnings.Manager
             tip.SetToolTip(btnNext, "Select the next warning type and open its WRN 3D view if it has one.");
             tip.SetToolTip(btnSolve, "Fix the selected warning type (v7 'Solve warning type'), with its confirmations. One Ctrl+Z undoes it.");
             tip.SetToolTip(btnSolveAll, "Fix every warning type in the list (v7 'Solve ALL'). One Ctrl+Z undoes everything.");
-            tip.SetToolTip(btnExcel, "Update Desktop\\RWIS Reports\\<model>_RWIS_Warnings_Report.xlsx now (no views, nothing in the model changes).");
-            tip.SetToolTip(btnHtml, "Update the report, then write Desktop\\RWIS Reports\\<model>_RWIS_Health_Report.html and open it.");
+            tip.SetToolTip(btnExcel, "Ask for the report folder, then update <folder>\\<model>_RWIS_Warnings_Report.xlsx (no views, nothing in the model changes).");
+            tip.SetToolTip(btnHtml, "Ask for the report folder, update the Excel report, then write <folder>\\<model>_RWIS_Health_Report.html and open it.");
             tip.SetToolTip(btnReport, "Open the existing Excel report.");
 
             // ---- row 4: status line
@@ -302,6 +303,18 @@ namespace BIMRadar.Warnings.Manager
             }
             UpdateButtons();
             SetStatus(status, error);
+            if (error && (lastRequest == WarningsHandler.ActExcel || lastRequest == WarningsHandler.ActHtml))
+            {
+                // T9: an export error is shown in a message box too (owner = this window), not only in the status line
+                try
+                {
+                    WF.MessageBox.Show(this, status, lastRequest == WarningsHandler.ActHtml ? "HTML report" : "Excel report", WF.MessageBoxButtons.OK, WF.MessageBoxIcon.Error);
+                }
+                catch (Exception)
+                {
+                    // never crash Revit
+                }
+            }
         }
 
         // ---------------------------------------------------------------- requests to the ExternalEvent
@@ -313,6 +326,12 @@ namespace BIMRadar.Warnings.Manager
 
         private bool RaiseRequest(string request, string key, List<string> keys)
         {
+            return RaiseRequest(request, key, keys, null);
+        }
+
+        // reportFolder: set for the exports (chosen in the dialog); null = the remembered folder of the model (T9)
+        private bool RaiseRequest(string request, string key, List<string> keys, string reportFolder)
+        {
             if (busy)
             {
                 SetStatus("Revit is still working on the previous request.", false);
@@ -321,6 +340,8 @@ namespace BIMRadar.Warnings.Manager
             H.Request = request;
             H.Key = key;
             H.Keys = keys;
+            H.ReportFolder = !string.IsNullOrEmpty(reportFolder) ? reportFolder : RwisReportFolders.ForModel(ListDocTitle);
+            lastRequest = request;
             H.UnpinToFix = chkUnpin.Checked;
             H.SkipConfirmation = chkNoAsk.Checked;
             H.SeverityChoice = SeverityChoice();
@@ -577,7 +598,28 @@ namespace BIMRadar.Warnings.Manager
         {
             if (ListDocTitle.Length == 0) { SetStatus("Click Refresh first so the model is known.", false); return; }
             openTimer.Stop();
-            RaiseRequest(request, null);
+            if (busy) { SetStatus("Revit is still working on the previous request.", false); return; }
+            // T9: ask for the folder here, on the form thread (never from the Revit handler); cancel = do nothing
+            string folder = null;
+            try
+            {
+                using (var dlg = new WF.FolderBrowserDialog())
+                {
+                    dlg.Description = "Folder for the RWIS reports of " + ListDocTitle;
+                    dlg.SelectedPath = RwisReportFolders.ForModel(ListDocTitle);
+                    dlg.ShowNewFolderButton = true;
+                    if (dlg.ShowDialog(this) != WF.DialogResult.OK) return;
+                    folder = dlg.SelectedPath;
+                }
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Could not show the folder dialog: " + ex.Message, true);
+                return;
+            }
+            if (string.IsNullOrEmpty(folder)) return;
+            RwisReportFolders.Set(ListDocTitle, folder);
+            RaiseRequest(request, null, null, folder);
         }
 
         private void OnSolve()
@@ -619,7 +661,7 @@ namespace BIMRadar.Warnings.Manager
             try
             {
                 if (ListDocTitle.Length == 0) { SetStatus("Click Refresh first so the model is known.", false); return; }
-                string path = RwisEngine.ReportPathFor(ListDocTitle);
+                string path = RwisEngine.ReportPathFor(ListDocTitle, RwisReportFolders.ForModel(ListDocTitle));
                 if (!System.IO.File.Exists(path))
                 {
                     SetStatus("No report yet: " + path + "\nClick 'Export Excel report' to create it.", false);
@@ -631,6 +673,7 @@ namespace BIMRadar.Warnings.Manager
             catch (Exception ex)
             {
                 SetStatus("Could not open the report: " + ex.Message, true);
+                WF.MessageBox.Show(this, "Could not open the report:\n" + ex.Message, "Open report", WF.MessageBoxButtons.OK, WF.MessageBoxIcon.Error);
             }
         }
     }

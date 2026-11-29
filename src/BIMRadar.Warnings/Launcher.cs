@@ -5,40 +5,17 @@ using BIMRadar.Warnings.Rwis;
 
 namespace BIMRadar.Warnings
 {
-    /// <summary>Static entry points called by both the pyRevit buttons and the standalone add-in (two buttons: Open and SolveView).</summary>
+    /// <summary>Static entry points called by both the pyRevit buttons and the standalone add-in (one button: Open).</summary>
     public static class Launcher
     {
         private const string DialogTitle = "BIMRadar · Warnings Manager";
 
-        /// <summary>"Review Warnings" button: opens the Warnings window (3D views, solving and the Excel / HTML reports are buttons inside it).</summary>
+        /// <summary>"Review and Solve Warnings" button: opens the Warnings window (3D views, solving and the Excel / HTML reports are buttons inside it).</summary>
         public static void Open(UIApplication uiapp)
         {
-            Guard("Review Warnings", delegate
+            Guard("Review and Solve Warnings", delegate
             {
                 Manager.WarningsWindow.Open(uiapp);
-            });
-        }
-
-        /// <summary>"Solve Warnings in This View" button: v7 action 2, solves the warning type of the active WRN 3D view.</summary>
-        public static void SolveView(UIApplication uiapp)
-        {
-            Guard("Solve Warnings in This View", delegate
-            {
-                UIDocument uidoc = uiapp.ActiveUIDocument;
-                if (uidoc == null)
-                {
-                    TaskDialog.Show(DialogTitle, "Open a Revit project first.");
-                    return;
-                }
-                // the check v7 action 2 uses: the view carries the "RWIS|" marker of a WRN review view
-                if (!RwisEngine.IsWrnView(uidoc.Document.ActiveView))
-                {
-                    TaskDialog.Show(DialogTitle, "The active view is not a WRN review view.\n\nOpen 'Review Warnings', click 'Create 3D view' for a warning type, open its 'WRN ..' 3D view, then run 'Solve Warnings in This View' again.");
-                    return;
-                }
-                var o = new RwisOptions();
-                o.Action = 2;
-                ShowSummary("Solve Warnings in This View", RwisEngine.Run(uiapp, o));
             });
         }
 
@@ -65,25 +42,6 @@ namespace BIMRadar.Warnings
                     // never crash Revit
                 }
             }
-        }
-
-        /// <summary>Shows the v7 summary: the scalar lines as content, the per-type lines under "Show details".</summary>
-        private static void ShowSummary(string feature, string text)
-        {
-            string main = text, details = "";
-            int cut = text.IndexOf(RwisEngine.TypesMarker + "\n", StringComparison.Ordinal);
-            if (cut < 0) cut = text.IndexOf(RwisEngine.TypesMarker + "\r\n", StringComparison.Ordinal);
-            if (cut >= 0)
-            {
-                main = text.Substring(0, cut).TrimEnd();
-                details = text.Substring(cut);
-            }
-            var td = new TaskDialog(DialogTitle);
-            td.MainInstruction = feature;
-            td.MainContent = main;
-            if (details.Length > 0) td.ExpandedContent = details;
-            td.CommonButtons = TaskDialogCommonButtons.Close;
-            td.Show();
         }
     }
 }

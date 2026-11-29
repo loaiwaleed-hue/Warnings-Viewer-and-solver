@@ -20,6 +20,10 @@ namespace BIMRadar.Warnings.Rwis.Pure
         public const string OldStatusSolvedDeleted = "SOLVED - AICon (DELETED)";
         public const string OldStatusSolvedOutside = "SOLVED - outside AICon";
 
+        public const string OldSolvedByTool = "AICon";
+        public const string OldSolvedByOutside = "Outside AICon (manual or other change)";
+        public const string SolvedByTool = "BIMRadar";
+
         public const string SolvedByPrefix = "BIMRadar - ";
         public const string SolvedByOutside = "Outside BIMRadar (manual or other change)";
 
@@ -63,6 +67,18 @@ namespace BIMRadar.Warnings.Rwis.Pure
             if (s == OldStatusSolved) return StatusSolved;
             if (s == OldStatusSolvedOutside) return StatusSolvedOutside;
             return status ?? "";
+        }
+
+        /// <summary>
+        /// Old Solved_By text -> new text: exactly "AICon" (case-insensitive, trimmed) -> "BIMRadar"; "Outside AICon (manual or other change)" -> "Outside BIMRadar (...)".
+        /// Every other text (e.g. "BIMRadar - anna") is returned unchanged.
+        /// </summary>
+        public static string MapSolvedBy(string solvedBy)
+        {
+            string s = (solvedBy ?? "").Trim();
+            if (string.Equals(s, OldSolvedByTool, StringComparison.OrdinalIgnoreCase)) return SolvedByTool;
+            if (string.Equals(s, OldSolvedByOutside, StringComparison.OrdinalIgnoreCase)) return SolvedByOutside;
+            return solvedBy ?? "";
         }
 
         /// <summary>True for "SOLVED - BIMRadar" and "SOLVED - BIMRadar (DELETED)".</summary>
