@@ -75,7 +75,7 @@ namespace BIMRadar.Warnings.Standalone
 
             AddButton(panel, asm, ns, "BIMRadar_Warnings_Open", "Review\nWarnings", "OpenCommand",
                 "Open the Warnings window: warning types by severity, fix guide, create 3D views, export Excel and HTML reports.", "Warnings");
-            AddButton(panel, asm, ns, "BIMRadar_Warnings_FixView", "Fix Warnings in\nCurrent View", "SolveViewCommand",
+            AddButton(panel, asm, ns, "BIMRadar_Warnings_FixView", "Fix Warnings\nin View", "SolveViewCommand",
                 "Fix the warning type of the active WRN 3D view. Deletions are confirmed first. One Ctrl+Z undoes the run.", "Solve");
         }
 

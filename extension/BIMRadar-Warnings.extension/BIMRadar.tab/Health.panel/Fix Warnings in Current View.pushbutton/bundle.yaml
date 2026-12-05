@@ -1,2 +1,2 @@
-title: "Fix Warnings in Current View"
+title: "Fix Warnings\nin View"
 tooltip: "Fix the warning type of the active WRN 3D view (create it with Review Warnings > Create 3D view). Deletions are confirmed first (magenta = delete, green = keep). One Ctrl+Z undoes the run."
