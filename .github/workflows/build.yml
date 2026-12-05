@@ -22,6 +22,21 @@ jobs:
             8.0.x
             10.0.x
 
+      - name: Check pyRevit bundle.yaml files (strict YAML, pyRevit 7)
+        shell: bash
+        run: |
+          python -m pip install --quiet pyyaml
+          python - <<'PY'
+          import glob, sys, yaml
+          bad = 0
+          for f in glob.glob('extension/**/bundle.yaml', recursive=True):
+              try:
+                  yaml.safe_load(open(f, encoding='utf-8'))
+              except Exception as e:
+                  bad += 1
+                  print('::error file=%s::%s' % (f, str(e).replace('\n', ' ')))
+          sys.exit(1 if bad else 0)
+          PY
       - name: Unit tests (no Revit)
         run: dotnet test tests/BIMRadar.Warnings.Tests/BIMRadar.Warnings.Tests.csproj -c Release
 
